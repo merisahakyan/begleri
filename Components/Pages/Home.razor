@@ -1,0 +1,80 @@
+@page "/"
+@page "/admin/showDetails"
+@rendermode InteractiveServer
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<PageTitle>Model Catalog</PageTitle>
+<div class="page-shell">
+    <header class="header">
+        <div>
+            <p class="eyebrow">COLLECTIBLE DESIGNS</p>
+            <h1><span>Catalog</span></h1>
+            <p class="subtitle">Browse the available models in one place.</p>
+        </div>
+        <a class="nav-contact" href="/contact">Contact</a>
+        </header>
+    <section class="toolbar">
+        <input class="search" placeholder="Search models..." @bind="searchText" @bind:event="oninput" />
+        <select class="category" @bind="selectedCategory">
+            <option value="All">All categories</option>
+            @foreach (var category in categories) { <option value="@category">@category</option> }
+        </select>
+        <span class="count">@filteredModels.Count() models</span>
+    </section>
+    @if (isLoading)
+    {
+        <div class="message">Loading models ...</div>
+    }
+    else if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="message error">@error</div>
+        <button class="retry" @onclick="LoadModels">Try again</button>
+    }
+    else if (!filteredModels.Any())
+    {
+        <div class="message">No models match your search.</div>
+    }
+    else
+    {
+        <main class="grid">
+            @foreach (var model in filteredModels)
+            {
+                <a class="product-card" href="/product/@model.Slug">
+                    <div class="image-wrap"><img src="@model.ImageUrl" alt="@model.Name" loading="lazy" /></div>
+                    <div class="product-info"><span class="tag">@model.Category</span><h2>@model.Name</h2>@if (showPrices && !string.IsNullOrWhiteSpace(model.Price)) { <span class="tag">@model.Price</span> }</div>
+                </a>
+            }
+        </main>
+    }
+</div>
+@code {
+    private const decimal MaxPriceEuro = 60m;
+    private static decimal? ParsePrice(string? text)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(text ?? "", @"\d[\d.,]*");
+        if (!match.Success) return null;
+        var number = match.Value.TrimEnd('.', ',');
+        if (number.Contains(','))
+            number = number.Replace(".", "").Replace(',', '.');
+        else if (System.Text.RegularExpressions.Regex.IsMatch(number, @"^\d{1,3}(\.\d{3})+$"))
+            number = number.Replace(".", "");
+        return decimal.TryParse(number, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null;
+    }
+    private bool showPrices => Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/').Equals("admin/showDetails", StringComparison.OrdinalIgnoreCase);
+    private List<ProductModel> models = [];
+    private string searchText = "";
+    private string selectedCategory = "All";
+    private bool isLoading = true;
+    private string? error;
+    private IEnumerable<string> categories => models.Select(x => x.Category).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x);
+    private IEnumerable<ProductModel> filteredModels => models.Where(x => (selectedCategory == "All" || x.Category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase)) && x.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+    protected override async Task OnInitializedAsync() => await LoadModels();
+    private async Task LoadModels()
+    {
+        isLoading = true; error = null;
+        try { models = (await Http.GetFromJsonAsync<List<ProductModel>>("/api/models") ?? []).Where(x => ParsePrice(x.Price) is { } price && price <= MaxPriceEuro).ToList(); }
+        catch (Exception ex) { error = $"Could not load the catalog. {ex.Message}"; }
+        finally { isLoading = false; }
+    }
+}

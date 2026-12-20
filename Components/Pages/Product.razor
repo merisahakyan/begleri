@@ -1,0 +1,45 @@
+@page "/product/{Slug}"
+@rendermode InteractiveServer
+@inject HttpClient Http
+
+<PageTitle>@(detail?.Name ?? "Product") - Kombologia Catalog</PageTitle>
+<div class="page-shell">
+    <a class="retry" href="/">← Back to catalog</a>
+    @if (isLoading)
+    {
+        <div class="message">Loading...</div>
+    }
+    else if (detail is null)
+    {
+        <div class="message error">@(error ?? "Product not found.")</div>
+    }
+    else
+    {
+        <h1>@detail.Name</h1>
+        <main class="grid">
+            @foreach (var image in detail.Images)
+            {
+                <div class="product-card"><div class="image-wrap"><img src="@image" alt="@detail.Name" loading="lazy" /></div></div>
+            }
+        </main>
+    }
+</div>
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    private ProductDetail? detail;
+    private bool isLoading = true;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true; error = null; detail = null;
+        try
+        {
+            var response = await Http.GetAsync($"/api/models/{Uri.EscapeDataString(Slug)}");
+            if (response.IsSuccessStatusCode) detail = await response.Content.ReadFromJsonAsync<ProductDetail>();
+        }
+        catch (Exception ex) { error = $"Could not load the product. {ex.Message}"; }
+        finally { isLoading = false; }
+    }
+}
