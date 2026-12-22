@@ -3,37 +3,40 @@
 @rendermode InteractiveServer
 @inject HttpClient Http
 @inject NavigationManager Nav
+@inject LanguageState Language
+@inject IProductTranslationService Translator
+@implements IDisposable
 
 <PageTitle>Model Catalog</PageTitle>
 <div class="page-shell">
     <header class="header">
         <div>
-            <p class="eyebrow">COLLECTIBLE DESIGNS</p>
-            <h1><span>Catalog</span></h1>
-            <p class="subtitle">Browse the available models in one place.</p>
+            <p class="eyebrow">@T("collections")</p>
+            <h1><span>@T("catalog")</span></h1>
         </div>
-        <a class="nav-contact" href="/contact">Contact</a>
+        <LanguageSelector LanguageChanged="OnLanguageSelected" />
+        <a class="nav-contact" href="/contact">@T("contact")</a>
         </header>
     <section class="toolbar">
-        <input class="search" placeholder="Search models..." @bind="searchText" @bind:event="oninput" />
+        <input class="search" placeholder="@T("search")" @bind="searchText" @bind:event="oninput" />
         <select class="category" @bind="selectedCategory">
-            <option value="All">All categories</option>
-            @foreach (var category in categories) { <option value="@category">@category</option> }
+            <option value="All">@T("allCategories")</option>
+            @foreach (var category in categories) { <option value="@category">@Term(category)</option> }
         </select>
-        <span class="count">@filteredModels.Count() models</span>
+        <span class="count">@filteredModels.Count() @T("models")</span>
     </section>
     @if (isLoading)
     {
-        <div class="message">Loading models ...</div>
+        <div class="message">@T("loading")</div>
     }
     else if (!string.IsNullOrWhiteSpace(error))
     {
         <div class="message error">@error</div>
-        <button class="retry" @onclick="LoadModels">Try again</button>
+        <button class="retry" @onclick="LoadModels">@T("retry")</button>
     }
     else if (!filteredModels.Any())
     {
-        <div class="message">No models match your search.</div>
+        <div class="message">@T("notFound")</div>
     }
     else
     {
@@ -41,14 +44,59 @@
             @foreach (var model in filteredModels)
             {
                 <a class="product-card" href="/product/@model.Slug">
-                    <div class="image-wrap"><img src="@model.ImageUrl" alt="@model.Name" loading="lazy" /></div>
-                    <div class="product-info"><span class="tag">@model.Category</span><h2>@model.Name</h2>@if (showPrices && !string.IsNullOrWhiteSpace(model.Price)) { <span class="tag">@model.Price</span> }</div>
+                    <div class="image-wrap"><img src="@model.ImageUrl" alt="@Term(model.Name)" loading="lazy" /></div>
+                    <div class="product-info"><span class="tag">@Term(model.Category)</span><h2>@Term(model.Name)</h2>@if (showPrices && !string.IsNullOrWhiteSpace(model.Price)) { <span class="tag">@model.Price</span> }</div>
                 </a>
             }
         </main>
     }
 </div>
 @code {
+    private static readonly Dictionary<string, (string Hy, string En, string Ru)> Ui = new()
+    {
+        ["back"] = ("Հետ դեպի կատալոգ", "Back to catalog", "Назад в каталог"),
+        ["collections"] = ("Հավաքածուներ", "Collections", "Коллекции"),
+        ["catalog"] = ("Կատալոգ", "Catalog", "Каталог"),
+        ["contact"] = ("Կապ մեզ հետ", "Contact us", "Свяжитесь с нами"),
+        ["search"] = ("Որոնել մոդելներ...", "Search models...", "Поиск моделей..."),
+        ["allCategories"] = ("Բոլոր կատեգորիաները", "All categories", "Все категории"),
+        ["models"] = ("մոդելներ", "models", "моделей"),
+        ["loading"] = ("Բեռնվում է ...", "Loading...", "Загрузка..."),
+        ["retry"] = ("Կրկին փորձել", "Try again", "Повторить"),
+        ["notFound"] = ("Մոդելներ չեն գտնվել", "No models found", "Модели не найдены")
+    };
+    private string T(string key) => Language.Current switch { "hy" => Ui[key].Hy, "ru" => Ui[key].Ru, _ => Ui[key].En };
+
+    private IReadOnlyDictionary<string, TermTranslation> termTranslations = new Dictionary<string, TermTranslation>();
+    private bool termsRequested;
+    private string Term(string value) => Language.Current switch
+    {
+        "hy" when termTranslations.TryGetValue(value, out var t) => t.Hy,
+        "ru" when termTranslations.TryGetValue(value, out var t) => t.Ru,
+        _ => value
+    };
+
+    protected override void OnInitialized() => Language.Changed += OnLanguageChanged;
+    public void Dispose() => Language.Changed -= OnLanguageChanged;
+    private void OnLanguageChanged() => _ = InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        await EnsureTermsAsync();
+    });
+
+    private Task OnLanguageSelected(string _) => EnsureTermsAsync();
+
+    private async Task EnsureTermsAsync()
+    {
+        if (Language.Current == "en" || models.Count == 0 || termsRequested) return;
+        var all = models.Select(m => m.Name).Concat(models.Select(m => m.Category)).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
+        if (all.All(termTranslations.ContainsKey)) return;
+        termsRequested = true;
+        try { termTranslations = await Translator.GetTermTranslationsAsync(all); }
+        finally { termsRequested = false; }
+        await InvokeAsync(StateHasChanged);
+    }
+
     private const decimal MaxPriceEuro = 60m;
     private static decimal? ParsePrice(string? text)
     {
@@ -68,13 +116,14 @@
     private bool isLoading = true;
     private string? error;
     private IEnumerable<string> categories => models.Select(x => x.Category).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x);
-    private IEnumerable<ProductModel> filteredModels => models.Where(x => (selectedCategory == "All" || x.Category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase)) && x.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<ProductModel> filteredModels => models.Where(x => (selectedCategory == "All" || x.Category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase)) && (x.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase) || Term(x.Name).Contains(searchText, StringComparison.OrdinalIgnoreCase)));
     protected override async Task OnInitializedAsync() => await LoadModels();
     private async Task LoadModels()
     {
         isLoading = true; error = null;
-        try { models = (await Http.GetFromJsonAsync<List<ProductModel>>("/api/models") ?? []).Where(x => ParsePrice(x.Price) is { } price && price <= MaxPriceEuro).ToList(); }
+        try { models = (await Http.GetFromJsonAsync<List<ProductModel>>("/api/models") ?? []).Where(x => PriceFilter.IsShown(x.Price)).ToList(); }
         catch (Exception ex) { error = $"Could not load the catalog. {ex.Message}"; }
         finally { isLoading = false; }
+        await EnsureTermsAsync();
     }
 }

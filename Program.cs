@@ -5,6 +5,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(sp.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().BaseUri) });
 builder.Services.AddMemoryCache();
+builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection("OpenAI"));
+builder.Services.AddScoped<LanguageState>();
+builder.Services.AddHttpClient<IProductTranslationService, OpenAiProductTranslationService>(client => client.Timeout = TimeSpan.FromSeconds(90));
+builder.Services.AddHostedService<TranslationWarmupService>();
 builder.Services.AddHttpClient<KombologiaScraper>(client =>
 {
     client.BaseAddress = new Uri("https://www.kombologia.com/");

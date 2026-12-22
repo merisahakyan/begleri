@@ -1,0 +1,13 @@
+.carousel { max-width: 640px; margin: 0 auto 28px; outline: none; }
+.carousel-stage { position: relative; }
+.carousel-viewport { aspect-ratio: 1 / 1; overflow: hidden; background: #f0eee9; border: 1px solid #ece9e2; border-radius: 8px; }
+.carousel-track { display: flex; height: 100%; transition: transform .45s cubic-bezier(.22, .61, .36, 1); }
+.carousel-slide { flex: 0 0 100%; height: 100%; }
+.carousel-slide img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+.carousel-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; padding: 0 0 3px; border: 0; border-radius: 50%; background: #ffffffe6; color: #292722; font-size: 26px; line-height: 1; cursor: pointer; box-shadow: 0 2px 8px #29251b33; transition: background .2s, transform .2s; }
+.carousel-arrow:hover { background: #fff; transform: translateY(-50%) scale(1.08); }
+.carousel-arrow.left { left: 12px; }
+.carousel-arrow.right { right: 12px; }
+.carousel-dots { display: flex; justify-content: center; gap: 7px; margin-top: 14px; }
+.carousel-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: #d4cfc5; cursor: pointer; transition: width .25s, background .25s; }
+.carousel-dot.active { width: 22px; border-radius: 4px; background: #9a7951; }

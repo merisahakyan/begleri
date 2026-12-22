@@ -56,11 +56,29 @@ public sealed class KombologiaScraper(HttpClient http, IMemoryCache cache, ILogg
         }
 
         if (string.IsNullOrWhiteSpace(name) || images.Count == 0) return null;
-        var detail = new ProductDetail(System.Net.WebUtility.HtmlDecode(name), images);
+        var shortDescription = ExtractText(document.QuerySelector(".woocommerce-product-details__short-description"));
+        var description = ExtractText(document.QuerySelector("#tab-description, .woocommerce-Tabs-panel--description"));
+        var detail = new ProductDetail(System.Net.WebUtility.HtmlDecode(name), images, shortDescription, description);
         cache.Set(key, detail, CacheDuration);
         logger.LogInformation("Product {Slug}: {Count} images", slug, images.Count);
         return detail;
     }
+    private static string? ExtractText(IElement? root)
+    {
+        if (root is null) return null;
+        var parts = root.QuerySelectorAll("p, li")
+            .Select(e => string.Join(' ', e.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+            .Where(t => t.Length > 0)
+            .ToList();
+        if (parts.Count == 0)
+        {
+            var all = string.Join(' ', root.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return all.Length == 0 ? null : all;
+        }
+        // Drop the tab's own heading (e.g. "Description") if it was captured as a paragraph.
+        return string.Join("\n\n", parts);
+    }
+
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     public async Task<IReadOnlyList<ProductModel>> GetModelsAsync(CancellationToken cancellationToken)

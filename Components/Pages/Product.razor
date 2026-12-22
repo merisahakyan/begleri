@@ -1,27 +1,63 @@
 @page "/product/{Slug}"
 @rendermode InteractiveServer
+@implements IDisposable
 @inject HttpClient Http
+@inject LanguageState Language
+@inject IProductTranslationService Translator
 
-<PageTitle>@(detail?.Name ?? "Product") - Kombologia Catalog</PageTitle>
+<PageTitle>@(shown?.Name ?? "Product") - Catalog</PageTitle>
 <div class="page-shell">
-    <a class="retry" href="/">← Back to catalog</a>
+    <LanguageSelector />
+    <a class="retry" href="/">← @BackText</a>
     @if (isLoading)
     {
         <div class="message">Loading...</div>
     }
-    else if (detail is null)
+    else if (detail is null || shown is null)
     {
         <div class="message error">@(error ?? "Product not found.")</div>
     }
     else
     {
-        <h1>@detail.Name</h1>
-        <main class="grid">
-            @foreach (var image in detail.Images)
+        <h1>@shown.Name</h1>
+        <section class="carousel" tabindex="0" @onkeydown="OnKey">
+            <div class="carousel-stage">
+                <div class="carousel-viewport">
+                    <div class="carousel-track" style="transform:translateX(-@(index * 100)%)">
+                        @foreach (var image in detail.Images)
+                        {
+                            <div class="carousel-slide"><img src="@image" alt="@shown.Name" draggable="false" /></div>
+                        }
+                    </div>
+                </div>
+                @if (detail.Images.Count > 1)
+                {
+                    <button type="button" class="carousel-arrow left" aria-label="Previous image" @onclick="Prev">&#8249;</button>
+                    <button type="button" class="carousel-arrow right" aria-label="Next image" @onclick="Next">&#8250;</button>
+                }
+            </div>
+            @if (detail.Images.Count > 1)
             {
-                <div class="product-card"><div class="image-wrap"><img src="@image" alt="@detail.Name" loading="lazy" /></div></div>
+                <div class="carousel-dots">
+                    @for (var i = 0; i < detail.Images.Count; i++)
+                    {
+                        var current = i;
+                        <button type="button" class="carousel-dot @(current == index ? "active" : "")" aria-label="Image @(current + 1)" @onclick="() => index = current"></button>
+                    }
+                </div>
             }
-        </main>
+        </section>
+        <section class="info">
+            @if (!string.IsNullOrWhiteSpace(shown.ShortDescription))
+            {
+                <div class="desc">@foreach (var p in shown.ShortDescription.Split("\n\n")) { <p>@p</p> }</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(shown.Description))
+            {
+                <h3>@DescriptionHeading</h3>
+                <div class="desc">@foreach (var p in shown.Description.Split("\n\n")) { <p>@p</p> }</div>
+            }
+        </section>
     }
 </div>
 
@@ -30,10 +66,56 @@
     private ProductDetail? detail;
     private bool isLoading = true;
     private string? error;
+    private int index;
+    private ProductTranslations? translations;
+    private string BackText => Language.Current switch { "hy" => "Հետ դեպի կատալոգ", "ru" => "Назад в каталог", _ => "Back to catalog" };
+    private bool translationsRequested;
+
+    private TranslatedText? shown => detail is null ? null : Language.Current switch
+    {
+        "hy" when translations is not null => translations.Hy,
+        "ru" when translations is not null => translations.Ru,
+        _ => new TranslatedText(detail.Name, detail.ShortDescription, detail.Description)
+    };
+
+    private string DescriptionHeading => Language.Current switch
+    {
+        "hy" when translations is not null => "Նկարագրություն",
+        "ru" when translations is not null => "Описание",
+        _ => "Description"
+    };
+
+    protected override void OnInitialized() => Language.Changed += OnLanguageChanged;
+
+    public void Dispose() => Language.Changed -= OnLanguageChanged;
+
+    private void OnLanguageChanged() => _ = InvokeAsync(async () =>
+    {
+        await EnsureTranslationsAsync();
+        StateHasChanged();
+    });
+
+    private async Task EnsureTranslationsAsync()
+    {
+        if (Language.Current == "en" || detail is null || translations is not null || translationsRequested) return;
+        translationsRequested = true;
+        try { translations = await Translator.GetTranslationsAsync(detail); }
+        finally { translationsRequested = false; }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void Next() { if (detail is { Images.Count: > 1 }) index = (index + 1) % detail.Images.Count; }
+    private void Prev() { if (detail is { Images.Count: > 1 }) index = (index - 1 + detail.Images.Count) % detail.Images.Count; }
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "ArrowRight") Next();
+        else if (e.Key == "ArrowLeft") Prev();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
-        isLoading = true; error = null; detail = null;
+        detail = null; index = 0; translations = null;
         try
         {
             var response = await Http.GetAsync($"/api/models/{Uri.EscapeDataString(Slug)}");
@@ -41,5 +123,6 @@
         }
         catch (Exception ex) { error = $"Could not load the product. {ex.Message}"; }
         finally { isLoading = false; }
+        await EnsureTranslationsAsync();
     }
 }
