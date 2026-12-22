@@ -2,6 +2,7 @@ using KombologiaCatalog.Components;
 using KombologiaCatalog.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("/etc/begleri/secrets.json", optional: true, reloadOnChange: true);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(sp.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().BaseUri) });
 builder.Services.AddMemoryCache();
